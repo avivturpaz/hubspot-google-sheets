@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>HubSpot to Google Sheets Exporter</title>
+    <meta name="description" content="Connect HubSpot, choose contact properties, and keep Google Sheets updated with a secure CSV feed.">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow">HubSpot to Google Sheets exporter</div>
+          <h1>Keep a Google Sheet in sync with the exact HubSpot contact fields you care about.</h1>
+          <p class="lede">
+            Connect HubSpot once, pick the contact properties you want to track, and use a secure
+            CSV feed that Google Sheets can import automatically.
+          </p>
+          <div class="hero-actions">
+            {% if state.hubspot_configured %}
+            <a class="button button-primary" href="{{ state.connect_url }}">Connect HubSpot</a>
+            {% else %}
+            <span class="button button-primary button-disabled">Set HubSpot env vars first</span>
+            {% endif %}
+            <a class="button button-secondary" href="{{ state.pay_url }}">Checkout</a>
+          </div>
+          <div class="hero-notes">
+            <span class="pill {{ 'pill-on' if state.hubspot_connected else 'pill-off' }}">
+              {{ 'Connected' if state.hubspot_connected else 'Not connected' }}
+            </span>
+            <span class="pill">{{ state.property_count }} available properties</span>
+            <span class="pill">{{ state.selected_count }} selected</span>
+          </div>
+          {% if message %}
+          <div class="banner success">{{ message }}</div>
+          {% endif %}
+          {% if error %}
+          <div class="banner error">{{ error }}</div>
+          {% endif %}
+          {% if not state.hubspot_configured %}
+          <div class="banner warning">
+            Configure <code>HUBSPOT_CLIENT_ID</code> and <code>HUBSPOT_CLIENT_SECRET</code> to enable OAuth.
+          </div>
+          {% endif %}
+        </div>
+
+        <div class="hero-panel">
+          <div class="panel-top">
+            <div>
+              <p class="panel-label">Workflow</p>
+              <h2>Three steps to a live export</h2>
+            </div>
+            <span class="status-pill {{ 'ok' if state.export_ready else 'warn' }}">
+              {{ 'Export ready' if state.export_ready else 'Needs setup' }}
+            </span>
+          </div>
+          <ol class="steps">
+            <li>
+              <strong>Connect HubSpot</strong>
+              <span>Authorize access so the app can read your contacts.</span>
+            </li>
+            <li>
+              <strong>Select properties</strong>
+              <span>Choose the exact fields you want in your sheet.</span>
+            </li>
+            <li>
+              <strong>Paste the feed into Google Sheets</strong>
+              <span>Use the generated IMPORTDATA formula for automatic refreshes.</span>
+            </li>
+          </ol>
+          {% if state.export_ready %}
+          <div class="feed-card">
+            <div class="feed-head">
+              <span>Google Sheets formula</span>
+              <button class="link-button" id="copy-formula" type="button">Copy</button>
+            </div>
+            <code id="formula-block">{{ state.formula }}</code>
+            <p class="feed-note">Paste this into cell A1 of a blank sheet.</p>
+          </div>
+          {% else %}
+          <div class="feed-card muted">
+            <span class="feed-placeholder">Your feed URL will appear here after saving an export.</span>
+          </div>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="workspace">
+        <div class="card form-card">
+          <div class="card-header">
+            <div>
+              <p class="panel-label">Property selection</p>
+              <h2>Choose the HubSpot contact fields to export</h2>
+            </div>
+            <span class="hint">Email is always included</span>
+          </div>
+
+          {% if state.properties %}
+          <div class="filter-row">
+            <label for="property-filter">Filter properties</label>
+            <input id="property-filter" type="search" placeholder="Search by label or property name">
+          </div>
+          <form id="export-form" class="property-form">
+            <div class="property-grid" id="property-grid">
+              {% for prop in state.properties %}
+              {% set is_required = prop.name in state.required_properties %}
+              <label class="property-card" data-property-card data-name="{{ prop.name|lower }}" data-label="{{ prop.label|lower }}">
+                <input
+                  type="checkbox"
+                  name="selected_properties"
+                  value="{{ prop.name }}"
+                  {% if prop.name in state.selected_lookup or is_required %}checked{% endif %}
+                  {% if is_required %}disabled{% endif %}
+                >
+                <div class="property-copy">
+                  <div class="property-title">
+                    <strong>{{ prop.label }}</strong>
+                    {% if is_required %}
+                    <span class="required-tag">Required</span>
+                    {% endif %}
+                  </div>
+                  <span class="property-name">{{ prop.name }}</span>
+                  {% if prop.description %}
+                  <p>{{ prop.description }}</p>
+                  {% endif %}
+                </div>
+              </label>
+              {% endfor %}
+            </div>
+
+            <div class="form-row">
+              <label for="sheet_name">Sheet label</label>
+              <input
+                id="sheet_name"
+                name="sheet_name"
+                type="text"
+                maxlength="80"
+                value="{{ state.sheet_name }}"
+                placeholder="HubSpot contacts"
+              >
+            </div>
+
+            <div class="form-actions">
+              <button class="button button-primary" type="submit" {% if not state.export_ready %}disabled{% endif %}>
+                Save export + sync now
+              </button>
+              {% if state.export_ready %}
+              <a class="button button-secondary" href="{{ state.feed_url }}" target="_blank" rel="noreferrer">
+                Open sync feed
+              </a>
+              {% else %}
+              <span class="button button-secondary button-disabled">Open sync feed</span>
+              {% endif %}
+            </div>
+            <p class="fineprint">
+              The sync feed is token-protected. Google Sheets can refresh it with <code>IMPORTDATA</code> on its normal schedule.
+            </p>
+          </form>
+          <div id="result" class="result"></div>
+          {% else %}
+          <div class="empty-state">
+            <strong>No properties loaded yet.</strong>
+            <p>Connect HubSpot to pull available contact properties, then select the fields you want in the sheet.</p>
+          </div>
+          {% endif %}
+        </div>
+
+        <div class="card activity-card">
+          <div class="card-header">
+            <div>
+              <p class="panel-label">Latest export</p>
+              <h2>Recent sync runs</h2>
+            </div>
+            <span class="hint">{{ state.recent_runs|length }} stored runs</span>
+          </div>
+
+          {% if state.latest_preview %}
+          <div class="preview-table">
+            <table>
+              <thead>
+                <tr>
+                  {% for key in state.latest_preview[0].keys() %}
+                  <th>{{ key }}</th>
+                  {% endfor %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in state.latest_preview %}
+                <tr>
+                  {% for value in row.values() %}
+                  <td>{{ value }}</td>
+                  {% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty-state">
+            <strong>No preview yet.</strong>
+            <p>Save an export to see the latest HubSpot rows rendered here.</p>
+          </div>
+          {% endif %}
+
+          <div class="run-list">
+            {% for run in state.recent_runs %}
+            <article class="run-item">
+              <div class="run-top">
+                <strong>{{ run.status|title }}</strong>
+                <span>{{ run.rows_exported }} rows</span>
+              </div>
+              <p>{{ run.message }}</p>
+            </article>
+            {% endfor %}
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const filter = document.getElementById("property-filter");
+      const cards = Array.from(document.querySelectorAll("[data-property-card]"));
+      const form = document.getElementById("export-form");
+      const result = document.getElementById("result");
+      const copyButton = document.getElementById("copy-formula");
+      const formulaBlock = document.getElementById("formula-block");
+
+      if (filter) {
+        filter.addEventListener("input", () => {
+          const term = filter.value.trim().toLowerCase();
+          cards.forEach((card) => {
+            const haystack = `${card.dataset.name} ${card.dataset.label}`;
+            card.style.display = haystack.includes(term) ? "" : "none";
+          });
+        });
+      }
+
+      if (copyButton && formulaBlock) {
+        copyButton.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(formulaBlock.textContent.trim());
+            copyButton.textContent = "Copied";
+            window.setTimeout(() => (copyButton.textContent = "Copy"), 1200);
+          } catch (error) {
+            copyButton.textContent = "Copy failed";
+            window.setTimeout(() => (copyButton.textContent = "Copy"), 1200);
+          }
+        });
+      }
+
+      if (form) {
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          result.className = "result";
+          result.textContent = "Saving export and syncing HubSpot...";
+
+          const selected = Array.from(form.querySelectorAll('input[name="selected_properties"]:checked')).map((input) => input.value);
+          const payload = {
+            sheet_name: document.getElementById("sheet_name").value,
+            selected_properties: selected,
+          };
+
+          try {
+            const response = await fetch("{{ url_for('submit') }}", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            const data = await response.json();
+            if (!response.ok) {
+              result.classList.add("error");
+              result.textContent = data.error || "Unable to save the export.";
+              return;
+            }
+
+            result.classList.add("success");
+            result.innerHTML = `
+              <div><strong>Export saved.</strong> ${data.rows_exported} rows synced.</div>
+              <div class="result-links">
+                <a href="${data.feed_url}" target="_blank" rel="noreferrer">Open CSV feed</a>
+                <button type="button" class="link-button inline-copy" data-copy="${encodeURIComponent(data.formula)}">Copy formula</button>
+              </div>
+            `;
+            result.querySelectorAll("[data-copy]").forEach((button) => {
+              button.addEventListener("click", async () => {
+                try {
+                  await navigator.clipboard.writeText(decodeURIComponent(button.dataset.copy));
+                  button.textContent = "Copied";
+                  window.setTimeout(() => (button.textContent = "Copy formula"), 1200);
+                } catch (error) {
+                  button.textContent = "Copy failed";
+                  window.setTimeout(() => (button.textContent = "Copy formula"), 1200);
+                }
+              });
+            });
+            window.setTimeout(() => window.location.reload(), 1400);
+          } catch (error) {
+            result.classList.add("error");
+            result.textContent = "Network error while saving the export.";
+          }
+        });
+      }
+    </script>
+  </body>
+</html>
