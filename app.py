@@ -539,7 +539,11 @@ def before_request() -> None:
     log_request()
 
 
-ensure_background_sync_job()
+@app.before_request
+def _start_scheduler_once():
+    if not hasattr(app, '_scheduler_started'):
+        ensure_background_sync_job()
+        app._scheduler_started = True
 
 
 @app.errorhandler(HTTPException)
